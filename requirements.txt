@@ -1,0 +1,7 @@
+streamlit
+supabase
+pyotp
+qrcode[pil]
+pandas
+Pillow
+streamlit-autorefresh
