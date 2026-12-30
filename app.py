@@ -124,7 +124,7 @@ elif role=="Security":
 else:
     hero("Admin","Gate Logs","Monitor logs & gate activity")
     password=st.text_input("Admin Password",type="password").strip()
-    if password=="admin123":
+    if password and password==st.secrets.get("ADMIN_PASSWORD",""):
         all_logs=supabase.table("gate_logs").select("result").limit(1000).execute().data
         total=len(all_logs); allowed=sum(1 for x in all_logs if x["result"]=="ALLOW")
         c1,c2,c3=st.columns(3); c1.metric("Total",total); c2.metric("Allowed",allowed); c3.metric("Denied",total-allowed)
