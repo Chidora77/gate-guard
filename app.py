@@ -40,7 +40,8 @@ def greeting():
     hour=datetime.now(ZoneInfo("Africa/Lagos")).hour
     if 5 <= hour < 12: return "Good morning"
     if 12 <= hour < 17: return "Good afternoon"
-    return "Good evening"
+    if 17 <= hour < 22: return "Good evening"
+    return "Good night"
 def hero(k,t,s): st.markdown(f'<div class="hero"><small>{k}</small><h2>{t}</h2><p>{s}</p></div>',unsafe_allow_html=True)
 def big_code(code,label,note=None):
     note=note or f"Valid {VISITOR_HOURS} hours • Single use"
