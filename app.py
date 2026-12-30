@@ -81,7 +81,13 @@ if role=="Resident":
         st.caption("Forgot PIN? Contact estate Admin to reset it.")
     else:
         resident=st.session_state.resident
-        hero(greeting(),resident["name"],f"Flat {resident['flat_no']} • Resident")
+        # Refresh from Supabase so old session data cannot cause KeyError
+        fresh=supabase.table("residents").select("*").eq("id",resident.get("id")).eq("is_active",True).execute().data if resident.get("id") else []
+        if fresh:
+            resident=fresh[0]; st.session_state.resident=resident
+        else:
+            del st.session_state.resident; st.rerun()
+        hero(greeting(),resident.get("name","Resident"),f"Flat {resident.get('flat_no','')} • Resident")
         tab1,tab2,tab3=st.tabs(["👥 Visitor","🔳 My QR","⚙️ PIN"])
         with tab1:
             visitor=st.text_input("Visitor name",placeholder="Visitor full name")
