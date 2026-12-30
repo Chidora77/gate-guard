@@ -52,6 +52,18 @@ try: supabase=get_supabase()
 except Exception as e: st.error("Could not connect to Supabase. Check .streamlit/secrets.toml"); st.write(e); st.stop()
 def make_qr(text):
     img=qrcode.make(text); b=BytesIO(); img.save(b,format="PNG"); return b.getvalue()
+def show_photo(url,caption):
+    if url:
+        c1,c2,c3=st.columns([1,2,1])
+        with c2: st.image(url,width=220,caption=caption)
+    else: st.warning("⚠️ No resident photo on file. Check ID manually.")
+def upload_photo(resident_id,uploaded):
+    ext=uploaded.name.rsplit(".",1)[-1].lower()
+    path=f"{resident_id}.{ext}"
+    supabase.storage.from_("resident-photos").upload(path,uploaded.getvalue(),{"content-type":uploaded.type,"upsert":"true"})
+    url=supabase.storage.from_("resident-photos").get_public_url(path)
+    supabase.table("residents").update({"photo_url":url}).eq("id",resident_id).execute()
+    return url
 def add_log(t,flat,visitor,guard,result):
     supabase.table("gate_logs").insert({"code_type":t,"flat_no":flat,"visitor_name":visitor,"checked_by":guard,"result":result}).execute()
 st.markdown(f"## 🛡️ {APP_NAME}")
@@ -121,6 +133,8 @@ elif role=="Security":
             if v and v["status"]=="active" and now<exp:
                 supabase.table("visitor_codes").update({"status":"used","used_at":now.isoformat()}).eq("id",v["id"]).execute()
                 st.markdown(f'<div class="allow"><h2>✓ ALLOW</h2><p>Access Granted</p><h3>{v["visitor_name"]}</h3><p>Visiting Flat {v["flat_no"]} - {v["host_name"]}</p></div>',unsafe_allow_html=True)
+                host=supabase.table("residents").select("photo_url,name").eq("id",v["resident_id"]).execute().data
+                if host: show_photo(host[0].get("photo_url"),f'Host: {host[0]["name"]}')
                 add_log("visitor",v["flat_no"],v["visitor_name"],guard,"ALLOW")
             elif v and v["status"]=="used":
                 st.markdown('<div class="deny"><h2>✕ DENY</h2><p>Code already used</p></div>',unsafe_allow_html=True); add_log("visitor",v["flat_no"],v["visitor_name"],guard,"DENY - Used")
@@ -130,7 +144,8 @@ elif role=="Security":
                 residents=supabase.table("residents").select("*").eq("is_active",True).execute().data
                 found=next((x for x in residents if pyotp.TOTP(x["secret_key"]).verify(code,valid_window=1)),None)
                 if found:
-                    st.markdown(f'<div class="allow"><h2>✓ ALLOW</h2><p>Resident</p><h3>{found["name"]}</h3><p>Flat {found["flat_no"]}</p></div>',unsafe_allow_html=True); add_log("resident",found["flat_no"],found["name"],guard,"ALLOW")
+                    st.markdown(f'<div class="allow"><h2>✓ ALLOW</h2><p>Resident</p><h3>{found["name"]}</h3><p>Flat {found["flat_no"]}</p><p><b>Check face matches driver</b></p></div>',unsafe_allow_html=True)
+                    show_photo(found.get("photo_url"),found["name"]); add_log("resident",found["flat_no"],found["name"],guard,"ALLOW")
                 else:
                     st.markdown('<div class="deny"><h2>✕ DENY</h2><p>Invalid or expired code</p></div>',unsafe_allow_html=True); add_log("unknown","-","-",guard,"DENY - Invalid")
     elif pin: st.error(f"❌ Wrong PIN for {guard}. Try again.")
@@ -143,13 +158,25 @@ else:
         c1,c2,c3=st.columns(3); c1.metric("Total",total); c2.metric("Allowed",allowed); c3.metric("Denied",total-allowed)
         st.subheader("Add New Resident")
         with st.form("add"):
-            n=st.text_input("Resident full name"); f=st.text_input("Residence / Flat number"); ph=st.text_input("Phone"); pn=st.text_input("PIN")
+            n=st.text_input("Resident full name"); f=st.text_input("Residence / Flat number"); ph=st.text_input("Phone"); pn=st.text_input("PIN"); photo=st.file_uploader("Resident photo (face)",type=["jpg","jpeg","png"])
             if st.form_submit_button("Add Resident"):
                 if n and f and ph and pn:
                     try:
-                        supabase.table("residents").insert({"name":n.strip(),"flat_no":f.strip(),"phone":ph.strip(),"pin":pn.strip(),"secret_key":pyotp.random_base32(),"is_active":True}).execute(); st.success(f"Added {n} - {f}")
+                        res=supabase.table("residents").insert({"name":n.strip(),"flat_no":f.strip(),"phone":ph.strip(),"pin":pn.strip(),"secret_key":pyotp.random_base32(),"is_active":True}).execute()
+                        if photo and res.data: upload_photo(res.data[0]["id"],photo)
+                        st.success(f"Added {n} - {f}")
                     except Exception as e: st.error(str(e))
                 else: st.warning("Fill all fields")
+        with st.expander("📷 Upload / change resident photo"):
+            people=supabase.table("residents").select("id,name,flat_no,photo_url").order("name").execute().data
+            if people:
+                labels=[f"{x['name']} - Flat {x['flat_no']}" for x in people]
+                choice=st.selectbox("Resident",labels,key="photo_person"); person=people[labels.index(choice)]
+                if person.get("photo_url"): st.image(person["photo_url"],width=160)
+                new_photo=st.file_uploader("New photo",type=["jpg","jpeg","png"],key="new_photo")
+                if st.button("Save Photo") and new_photo:
+                    try: upload_photo(person["id"],new_photo); st.success("✅ Photo saved")
+                    except Exception as e: st.error(str(e))
         with st.expander("🔑 Reset PIN (forgot PIN)"):
             reset_type=st.selectbox("Reset for",["Resident","Guard"])
             if reset_type=="Resident":
