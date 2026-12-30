@@ -85,18 +85,16 @@ if role=="Resident":
         tab1,tab2,tab3=st.tabs(["👥 Visitor","🔳 My QR","⚙️ PIN"])
         with tab1:
             visitor=st.text_input("Visitor name",placeholder="Visitor full name")
-                        if st.button("Generate Visitor Code"):
-                if visitor:
+            if st.button("Generate Visitor Code"):
+                if visitor.strip():
                     for attempt in range(5):
                         code=str(random.randint(100000,999999)); exp=datetime.now(timezone.utc)+timedelta(hours=VISITOR_HOURS)
-                        try: supabase.table("visitor_codes").insert({"resident_id":resident["id"],"visitor_name":visitor.strip(),"flat_no":resident["flat_no"],"host_name":resident["name"],"code":code,"status":"active","expires_at":exp.isoformat()}).execute()
+                        try:
+                            supabase.table("visitor_codes").insert({"resident_id":resident["id"],"visitor_name":visitor.strip(),"flat_no":resident["flat_no"],"host_name":resident["name"],"code":code,"status":"active","expires_at":exp.isoformat()}).execute()
                             st.session_state.last_code=code; st.session_state.last_visitor=visitor.strip()
                             break
-                        except Exception:
-                            if attempt==4: st.error("Could not generate code. Please try again.")
-                else: st.warning("Enter visitor name")
-supabase.table("visitor_codes").insert({"resident_id":resident["id"],"visitor_name":visitor,"flat_no":resident["flat_no"],"host_name":resident["name"],"code":code,"status":"active","expires_at":exp.isoformat()}).execute()
-                    st.session_state.last_code=code; st.session_state.last_visitor=visitor
+                        except Exception as e:
+                            if attempt==4: st.error(f"Could not generate code: {e}")
                 else: st.warning("Enter visitor name")
             if "last_code" in st.session_state:
                 big_code(st.session_state.last_code,f"Generated Code for {st.session_state.get('last_visitor','Visitor')}")
