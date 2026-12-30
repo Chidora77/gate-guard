@@ -44,7 +44,8 @@ def add_log(t,flat,visitor,guard,result):
     supabase.table("gate_logs").insert({"code_type":t,"flat_no":flat,"visitor_name":visitor,"checked_by":guard,"result":result}).execute()
 st.markdown("## 🛡️ GateGuard")
 st.caption("PLANTATION ESTATE SECURITY • Gate Security System")
-role=st.selectbox("I am a:",["Resident","Security","Admin"])
+view=st.query_params.get("view","resident").lower()
+role={"resident":"Resident","security":"Security","admin":"Admin"}.get(view,"Resident")
 if role=="Resident":
     if "resident" not in st.session_state:
         hero("Resident","Welcome home","Create & share visitor codes")
