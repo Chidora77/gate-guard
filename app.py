@@ -2,9 +2,14 @@ import streamlit as st
 import random, pyotp, qrcode
 from io import BytesIO
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import pandas as pd
 from supabase import create_client
 st.set_page_config(page_title="GateGuard",page_icon="🛡️",layout="centered",initial_sidebar_state="collapsed")
+APP_NAME=st.secrets.get("APP_NAME","GateGuard")
+ESTATE_NAME=st.secrets.get("ESTATE_NAME","PLANTATION ESTATE")
+VISITOR_HOURS=int(st.secrets.get("VISITOR_CODE_HOURS",4))
+PIN_LENGTH=int(st.secrets.get("PIN_LENGTH",4))
 st.markdown("""
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -31,8 +36,14 @@ input{border-radius:13px!important;min-height:48px;font-size:16px!important}
 [data-testid="stMetricValue"]{font-size:24px;font-weight:800;color:#052e22}
 img{border-radius:14px}
 </style>""",unsafe_allow_html=True)
+def greeting():
+    hour=datetime.now(ZoneInfo("Africa/Lagos")).hour
+    if 5 <= hour < 12: return "Good morning"
+    if 12 <= hour < 17: return "Good afternoon"
+    return "Good evening"
 def hero(k,t,s): st.markdown(f'<div class="hero"><small>{k}</small><h2>{t}</h2><p>{s}</p></div>',unsafe_allow_html=True)
-def big_code(code,label,note="Valid 4 hours • Single use"):
+def big_code(code,label,note=None):
+    note=note or f"Valid {VISITOR_HOURS} hours • Single use"
     st.markdown(f'<div class="bigcode"><div>{label}</div><div class="code">{code}</div><div>{note}</div></div>',unsafe_allow_html=True)
 @st.cache_resource
 def get_supabase(): return create_client(st.secrets["SUPABASE_URL"],st.secrets["SUPABASE_KEY"])
@@ -42,8 +53,8 @@ def make_qr(text):
     img=qrcode.make(text); b=BytesIO(); img.save(b,format="PNG"); return b.getvalue()
 def add_log(t,flat,visitor,guard,result):
     supabase.table("gate_logs").insert({"code_type":t,"flat_no":flat,"visitor_name":visitor,"checked_by":guard,"result":result}).execute()
-st.markdown("## 🛡️ GateGuard")
-st.caption("PLANTATION ESTATE SECURITY • Gate Security System")
+st.markdown(f"## 🛡️ {APP_NAME}")
+st.caption(f"{ESTATE_NAME} SECURITY • Gate Security System")
 view=st.query_params.get("view","resident").lower()
 role={"resident":"Resident","security":"Security","admin":"Admin"}.get(view,"Resident")
 if role=="Resident":
@@ -57,13 +68,13 @@ if role=="Resident":
         st.caption("Forgot PIN? Contact estate Admin to reset it.")
     else:
         resident=st.session_state.resident
-        hero("Good day",resident["name"],f"Flat {resident['flat_no']} • Resident")
+        hero(greeting(),resident["name"],f"Flat {resident['flat_no']} • Resident")
         tab1,tab2,tab3=st.tabs(["👥 Visitor","🔳 My QR","⚙️ PIN"])
         with tab1:
-            visitor=st.text_input("Visitor name",placeholder="e.g. John Adeyemi")
+            visitor=st.text_input("Visitor name",placeholder="Visitor full name")
             if st.button("Generate Visitor Code"):
                 if visitor:
-                    code=str(random.randint(100000,999999)); exp=datetime.now(timezone.utc)+timedelta(hours=4)
+                    code=str(random.randint(100000,999999)); exp=datetime.now(timezone.utc)+timedelta(hours=VISITOR_HOURS)
                     supabase.table("visitor_codes").insert({"resident_id":resident["id"],"visitor_name":visitor,"flat_no":resident["flat_no"],"host_name":resident["name"],"code":code,"status":"active","expires_at":exp.isoformat()}).execute()
                     st.session_state.last_code=code; st.session_state.last_visitor=visitor
                 else: st.warning("Enter visitor name")
@@ -83,11 +94,11 @@ if role=="Resident":
         with tab3:
             st.subheader("Change My PIN")
             old_pin=st.text_input("Current PIN",type="password",key="old_pin").strip()
-            new_pin=st.text_input("New 4-digit PIN",type="password",key="new_pin").strip()
+            new_pin=st.text_input(f"New {PIN_LENGTH}-digit PIN",type="password",key="new_pin").strip()
             confirm_pin=st.text_input("Confirm new PIN",type="password",key="confirm_pin").strip()
             if st.button("Change PIN"):
                 if old_pin!=resident["pin"]: st.error("❌ Current PIN is wrong")
-                elif not (new_pin.isdigit() and len(new_pin)==4): st.error("❌ New PIN must be exactly 4 digits")
+                elif not (new_pin.isdigit() and len(new_pin)==PIN_LENGTH): st.error(f"❌ New PIN must be exactly {PIN_LENGTH} digits")
                 elif new_pin!=confirm_pin: st.error("❌ New PINs do not match")
                 elif new_pin==old_pin: st.warning("New PIN is same as old PIN")
                 else:
@@ -97,7 +108,7 @@ if role=="Resident":
             del st.session_state.resident; st.session_state.pop("last_code",None); st.rerun()
 elif role=="Security":
     guards=supabase.table("guards").select("*").eq("is_active",True).execute().data
-    guard=st.selectbox("Your name",[g["name"] for g in guards] or ["Musa"]); pin=st.text_input("Guard PIN",type="password").strip()
+    guard=st.selectbox("Your name",[g["name"] for g in guards]); pin=st.text_input("Guard PIN",type="password").strip()
     grow=next((g for g in guards if g["name"]==guard),None)
     if grow and pin==grow["pin"]:
         hero("Security • On duty",f"Guard {guard}","Verify Visitor Code")
@@ -150,12 +161,12 @@ else:
                 table="guards"
             if people:
                 choice=st.selectbox("Person",labels); person=people[labels.index(choice)]
-                reset_pin=st.text_input("New temporary 4-digit PIN",key="reset_pin").strip()
+                reset_pin=st.text_input(f"New temporary {PIN_LENGTH}-digit PIN",key="reset_pin").strip()
                 if st.button("Reset PIN"):
-                    if reset_pin.isdigit() and len(reset_pin)==4:
+                    if reset_pin.isdigit() and len(reset_pin)==PIN_LENGTH:
                         supabase.table(table).update({"pin":reset_pin}).eq("id",person["id"]).execute()
                         st.success(f"✅ PIN reset for {person['name']} to {reset_pin}. Tell them to change it after login.")
-                    else: st.error("❌ PIN must be exactly 4 digits")
+                    else: st.error(f"❌ PIN must be exactly {PIN_LENGTH} digits")
             else: st.info("No people found")
         st.subheader("All Residents")
         residents=supabase.table("residents").select("name,flat_no,phone,is_active").order("flat_no").execute().data
